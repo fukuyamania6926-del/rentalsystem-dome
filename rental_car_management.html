@@ -167,7 +167,7 @@ body.print-invoice-only .annai-wrap-doc{display:none!important}
 
     <div class="section-label">■ 保険・仲介情報</div>
     <div class="grid3">
-      <div class="field"><label>保険会社名<span class="req">*</span></label><input type="text" id="a-insurer" placeholder="損害保険ジャパン株式会社"></div>
+      <div class="field"><label>保険会社名<span class="req">*</span></label><select id="a-insurer-sel" onchange="insurerPicked('a')"></select><input type="text" id="a-insurer" placeholder="保険会社名を入力" style="display:none;margin-top:4px"></div>
       <div class="field"><label>部署・課</label><input type="text" id="a-dept" placeholder="福岡保険金サービス第二課"></div>
       <div class="field"><label>担当者名<span class="req">*</span></label><input type="text" id="a-tanto" placeholder="藤井 様"></div>
     </div>
@@ -630,7 +630,7 @@ body.print-invoice-only .annai-wrap-doc{display:none!important}
 
     <div class="section-label">■ 保険・事故情報（事故代車のみ）</div>
     <div class="grid3" style="margin-bottom:10px">
-      <div class="field"><label>保険会社</label><input type="text" id="er-insurer"></div>
+      <div class="field"><label>保険会社</label><select id="er-insurer-sel" onchange="insurerPicked('er')"></select><input type="text" id="er-insurer" placeholder="保険会社名を入力" style="display:none;margin-top:4px"></div>
       <div class="field"><label>部署</label><input type="text" id="er-dept"></div>
       <div class="field"><label>担当者</label><input type="text" id="er-tanto"></div>
     </div>
@@ -693,6 +693,10 @@ body.print-invoice-only .annai-wrap-doc{display:none!important}
       </div>
     </div>
     <div class="grid3" style="margin-bottom:1rem">
+      <div class="field"><label>値引き額（円・税込）<br><span style="font-size:11px;color:#888">請求書に値引き行として入ります</span></label><input type="number" id="er-discount" min="0" placeholder="値引きしない場合は空欄"></div>
+      <div class="field"><label>値引きの名目<br><span style="font-size:11px;color:#888">空欄なら「値引き」と印字</span></label><input type="text" id="er-discount-label" placeholder="例：端数値引き"></div>
+    </div>
+    <div class="grid3" style="margin-bottom:1rem">
       <div class="field"><label>入金日</label><input type="date" id="er-payment-date"></div>
       <div class="field"><label>入金額（円）</label><input type="number" id="er-payment-amount"></div>
       <div class="field"><label>入金メモ</label><input type="text" id="er-payment-note" placeholder="振込・現金 等"></div>
@@ -735,6 +739,18 @@ body.print-invoice-only .annai-wrap-doc{display:none!important}
     <div class="grid2">
       <div class="field"><label>口座名義</label><input type="text" id="s-bank3" placeholder="ｶｰｽﾀｼﾞｵﾄﾞｰﾑ　ﾀﾅｶﾏﾓﾙ"></div>
     </div>
+  </div>
+  <div class="card">
+    <div class="card-title">■ 保険会社リスト（貸渡入力の「保険会社」で選べます）</div>
+    <div style="font-size:12px;color:#666;margin-bottom:8px;line-height:1.7">名前を書き換えると、その場で保存されます。TEL・FAXを入れておくと、入力画面で保険会社を選んだときに自動で入ります。部署・課は貸渡入力のときに手入力します。</div>
+    <div id="insurer-list" style="overflow-x:auto"></div>
+    <div class="divider"></div>
+    <div class="grid3">
+      <div class="field"><label>追加する保険会社名</label><input type="text" id="ins-new-name" placeholder="例：〇〇損害保険株式会社"></div>
+      <div class="field"><label>TEL（任意）</label><input type="text" id="ins-new-tel"></div>
+      <div class="field"><label>FAX（任意）</label><input type="text" id="ins-new-fax"></div>
+    </div>
+    <button class="btn btn-primary btn-sm" onclick="insurerAdd()">＋ リストに追加</button>
   </div>
 </div>
 <!-- CSV読込 -->
@@ -847,9 +863,9 @@ function showTab(tab){
   if(tab==='records') renderRecords();
   if(tab==='vehicles') renderVehicles();
   if(tab==='report') renderReport();
-  if(tab==='new-accident'){buildAccVehicleList();setAccDates();}
+  if(tab==='new-accident'){buildAccVehicleList();setAccDates();buildInsurerSelects();}
   if(tab==='export') renderExport();
-  if(tab==='settings') loadSettings();
+  if(tab==='settings'){ loadSettings(); renderInsurerList(); }
   if(tab==='customers'){renderCustomers();rebuildCustomerSelects();setupNameInput();}
   if(tab==='new-rental'){updateRentalVehicleList();setRentalDates();}
 }
@@ -902,6 +918,12 @@ function renderDashboard(){
 }
 
 function calcFee(r){
+  // 請求額＝（上書き料金 or 日額×日数）－値引き
+  var g=calcFeeGross(r);
+  var d=Math.min(parseInt(r.discount)||0,g);
+  return g-d;
+}
+function calcFeeGross(r){
   // 料金上書きがあれば優先
   if(r.fee>0) return r.fee;
   // 日額×日数（実返却日 → 返却予定日の順）
@@ -1006,6 +1028,7 @@ function clearAccForm(){
     document.getElementById(id).value='';
   });
   setAccDates();
+  insurerSync('a');
 }
 
 function saveRental(){
@@ -1139,10 +1162,14 @@ function buildDocHtml(r, docType){
   var totalFee = r.fee > 0 ? r.fee : (r.dayFee > 0 && days > 0 ? r.dayFee * days : 0);
   var billingDays = (r.fee > 0 && r.dayFee > 0) ? Math.round(r.fee / r.dayFee) : days;
   var unitFee  = r.dayFee > 0 ? r.dayFee : (billingDays > 0 && totalFee > 0 ? Math.round(totalFee/billingDays) : totalFee);
+  // 値引き（税込額で値引き → 値引き後の金額から消費税を逆算）
+  var discount  = Math.min(parseInt(r.discount)||0, totalFee);
+  var netFee    = totalFee - discount;
+  var discLabel = (r.discountLabel||'').trim() || '値引き';
   // 消費税計算（税込→逆算）
   var taxRate   = 0.10;
-  var feeExTax  = Math.round(totalFee / (1+taxRate));
-  var tax       = totalFee - feeExTax;
+  var feeExTax  = Math.round(netFee / (1+taxRate));
+  var tax       = netFee - feeExTax;
 
   var isInvoice   = docType === 'invoice';
   var wrapClass   = isInvoice ? 'invoice-wrap annai-wrap' : 'annai-wrap-doc annai-wrap';
@@ -1181,7 +1208,7 @@ function buildDocHtml(r, docType){
     // 御請求金額ボックス
     html += '<div class="inv-amount-box" style="border:2px solid #333;display:flex;align-items:center;padding:10px 18px;margin-bottom:18px;gap:24px">';
     html += '<div style="font-size:14px;font-weight:700;white-space:nowrap">御請求金額</div>';
-    html += '<div style="font-size:28px;font-weight:700;color:#000">¥'+totalFee.toLocaleString()+'<span style="font-size:14px;font-weight:400">（税込）</span></div>';
+    html += '<div style="font-size:28px;font-weight:700;color:#000">¥'+netFee.toLocaleString()+'<span style="font-size:14px;font-weight:400">（税込）</span></div>';
     html += '</div>';
 
     // 事故・契約情報テーブル
@@ -1216,12 +1243,21 @@ function buildDocHtml(r, docType){
     html += '<td style="border:1px solid #ccc;padding:6px 8px;text-align:center">'+(billingDays>0?billingDays:'—')+'</td>';
     html += '<td style="border:1px solid #ccc;padding:6px 8px;text-align:right">¥'+totalFee.toLocaleString()+'</td>';
     html += '</tr>';
+    if(discount>0){
+      html += '<tr>';
+      html += '<td style="border:1px solid #ccc;padding:6px 8px">'+discLabel+'</td>';
+      html += '<td style="border:1px solid #ccc;padding:6px 8px;text-align:center"></td>';
+      html += '<td style="border:1px solid #ccc;padding:6px 8px;text-align:right">-¥'+discount.toLocaleString()+'</td>';
+      html += '<td style="border:1px solid #ccc;padding:6px 8px;text-align:center">1</td>';
+      html += '<td style="border:1px solid #ccc;padding:6px 8px;text-align:right">-¥'+discount.toLocaleString()+'</td>';
+      html += '</tr>';
+    }
     // 合計行
     html += '</tbody><tfoot>';
-    html += '<tr><td colspan="4" style="border:1px solid #ccc;padding:5px 8px;text-align:right">課税対象合計金額（税込）</td><td style="border:1px solid #ccc;padding:5px 8px;text-align:right">¥'+totalFee.toLocaleString()+'</td></tr>';
+    html += '<tr><td colspan="4" style="border:1px solid #ccc;padding:5px 8px;text-align:right">課税対象合計金額（税込）</td><td style="border:1px solid #ccc;padding:5px 8px;text-align:right">¥'+netFee.toLocaleString()+'</td></tr>';
     html += '<tr><td colspan="4" style="border:1px solid #ccc;padding:5px 8px;text-align:right">うち消費税（10%）</td><td style="border:1px solid #ccc;padding:5px 8px;text-align:right">¥'+tax.toLocaleString()+'</td></tr>';
     html += '<tr><td colspan="4" style="border:1px solid #ccc;padding:5px 8px;text-align:right">非課税対象合計</td><td style="border:1px solid #ccc;padding:5px 8px;text-align:right">¥0</td></tr>';
-    html += '<tr style="font-weight:700"><td colspan="4" style="border:1px solid #999;padding:6px 8px;text-align:right">合計金額（税込）</td><td style="border:1px solid #999;padding:6px 8px;text-align:right;font-size:15px">¥'+totalFee.toLocaleString()+'</td></tr>';
+    html += '<tr style="font-weight:700"><td colspan="4" style="border:1px solid #999;padding:6px 8px;text-align:right">合計金額（税込）</td><td style="border:1px solid #999;padding:6px 8px;text-align:right;font-size:15px">¥'+netFee.toLocaleString()+'</td></tr>';
     html += '</tfoot></table>';
 
     // 注記
@@ -1541,9 +1577,11 @@ function renderExport(){
   }
   function calcKm(r){ return (r.kmIn&&r.kmOut) ? r.kmIn-r.kmOut : 0; }
   function calcFeeR(r){
-    if(r.fee>0) return r.fee;
-    if(r.dayFee>0){var d=calcDays(r);return r.dayFee*d;}
-    return 0;
+    var g=0;
+    if(r.fee>0) g=r.fee;
+    else if(r.dayFee>0){var d=calcDays(r);g=r.dayFee*d;}
+    var disc=Math.min(parseInt(r.discount)||0,g);
+    return g-disc;
   }
 
   var ret_records = yr.filter(function(r){return r.status==='returned';});
@@ -2079,7 +2117,7 @@ function saveAllData(){
   try {
     var data = {
       vehicles:vehicles, records:records, customers:customers,
-      nextId:nextId, custNextId:custNextId, shop:SHOP, savedAt:new Date().toISOString()
+      nextId:nextId, custNextId:custNextId, insurers:insurers, shop:SHOP, savedAt:new Date().toISOString()
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
     var d=new Date();
@@ -2099,7 +2137,7 @@ function loadAllData(){
     records=data.records||[];
     customers=data.customers||[];
     nextId=data.nextId||1;
-    custNextId=data.custNextId||1;
+    custNextId=data.custNextId||1; if(data.insurers) insurers=data.insurers;
     renderDashboard(); rebuildCustomerSelects(); renderCustomers();
     alert('読み込みました。');
   } catch(e){ alert('読込に失敗しました。エラー：'+e.message); }
@@ -2114,7 +2152,7 @@ function autoLoad(){
     records=data.records||[];
     customers=data.customers||[];
     nextId=data.nextId||1;
-    custNextId=data.custNextId||1;
+    custNextId=data.custNextId||1; if(data.insurers) insurers=data.insurers;
     if(data.shop) SHOP=data.shop;
     var d=new Date(data.savedAt);
     var ts=d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate()+' '+
@@ -2145,6 +2183,7 @@ function editRecord(id){
 
   // 保険・事故情報
   document.getElementById('er-insurer').value    = r.insurer||'';
+  buildInsurerSelects();
   document.getElementById('er-dept').value       = r.dept||'';
   document.getElementById('er-tanto').value      = r.tanto||'';
   document.getElementById('er-ins-tel').value    = r.insTel||'';
@@ -2173,6 +2212,8 @@ function editRecord(id){
   document.getElementById('er-note').value    = r.note||'';
   document.getElementById('er-day-fee').value = r.dayFee||'';
   document.getElementById('er-fee').value     = r.fee||'';
+  document.getElementById('er-discount').value       = r.discount||'';
+  document.getElementById('er-discount-label').value = r.discountLabel||'';
 
   // 入金情報
   document.getElementById('er-payment').value        = r.payment||'unpaid';
@@ -2223,6 +2264,8 @@ function saveEditRecord(){
   r.note          = document.getElementById('er-note').value;
   r.dayFee        = parseInt(document.getElementById('er-day-fee').value)||0;
   r.fee           = parseInt(document.getElementById('er-fee').value)||0;
+  r.discount      = parseInt(document.getElementById('er-discount').value)||0;
+  r.discountLabel = document.getElementById('er-discount-label').value.trim();
   r.payment       = document.getElementById('er-payment').value;
   r.paymentDate   = document.getElementById('er-payment-date').value;
   r.paymentAmount = parseInt(document.getElementById('er-payment-amount').value)||0;
@@ -2776,6 +2819,89 @@ function impUndo(){
   alert('取り込み前の状態に戻しました。');
 }
 
+// ===== 保険会社リスト =====
+var DEFAULT_INSURERS = [
+  '東京海上日動火災保険株式会社','損害保険ジャパン株式会社','三井住友海上火災保険株式会社',
+  'あいおいニッセイ同和損害保険株式会社','楽天損害保険株式会社','ソニー損害保険株式会社',
+  'SBI損害保険株式会社','日新火災海上保険株式会社','AIG損害保険株式会社',
+  'セゾン自動車火災保険株式会社','共栄火災海上保険株式会社','イーデザイン損害保険株式会社',
+  '三井ダイレクト損害保険株式会社','チューリッヒ保険会社','アクサ損害保険株式会社'
+].map(function(n){ return {name:n, tel:'', fax:''}; });
+var insurers = DEFAULT_INSURERS.slice();
+
+// 入力画面（prefix 'a'）と編集画面（prefix 'er'）の選択肢を作り直す
+function buildInsurerSelects(){
+  ['a','er'].forEach(function(p){
+    var sel=document.getElementById(p+'-insurer-sel');
+    if(!sel) return;
+    var h='<option value="">▼ 保険会社を選んでください</option>';
+    insurers.forEach(function(c,i){ h+='<option value="'+i+'">'+insurerEsc(c.name)+'</option>'; });
+    h+='<option value="__other__">（リストにない保険会社・手入力）</option>';
+    sel.innerHTML=h;
+    insurerSync(p);
+  });
+}
+function insurerEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+// 文字入力欄の値に合わせて選択状態を合わせる
+function insurerSync(p){
+  var sel=document.getElementById(p+'-insurer-sel'), inp=document.getElementById(p+'-insurer');
+  if(!sel||!inp) return;
+  var v=inp.value.trim(), idx=-1;
+  insurers.forEach(function(c,i){ if(idx<0 && c.name===v) idx=i; });
+  if(v===''){ sel.value=''; inp.style.display='none'; }
+  else if(idx>=0){ sel.value=String(idx); inp.style.display='none'; }
+  else { sel.value='__other__'; inp.style.display=''; }
+}
+function insurerPicked(p){
+  var sel=document.getElementById(p+'-insurer-sel'), inp=document.getElementById(p+'-insurer');
+  var v=sel.value;
+  if(v===''){ inp.value=''; inp.style.display='none'; return; }
+  if(v==='__other__'){ inp.value=''; inp.style.display=''; inp.focus(); return; }
+  var c=insurers[parseInt(v,10)];
+  if(!c) return;
+  inp.value=c.name; inp.style.display='none';
+  // TEL/FAXが登録されていれば自動で入れる
+  if(c.tel){ var t=document.getElementById(p+'-ins-tel'); if(t) t.value=c.tel; }
+  if(c.fax){ var f=document.getElementById(p+'-ins-fax'); if(f) f.value=c.fax; }
+}
+
+// ----- 設定画面：リストの編集 -----
+function renderInsurerList(){
+  var el=document.getElementById('insurer-list');
+  if(!el) return;
+  var h='<table style="width:100%;border-collapse:collapse"><tr style="background:#f5f5f5"><th style="text-align:left;padding:5px">保険会社名</th><th style="text-align:left;padding:5px;width:150px">TEL（任意）</th><th style="text-align:left;padding:5px;width:150px">FAX（任意）</th><th style="width:60px"></th></tr>';
+  insurers.forEach(function(c,i){
+    h+='<tr>'+
+      '<td style="padding:3px"><input type="text" value="'+insurerEsc(c.name)+'" onchange="insurerEdit('+i+',\'name\',this.value)" style="width:100%;padding:6px;border:1px solid #d0d0d0;border-radius:6px;font-size:13px"></td>'+
+      '<td style="padding:3px"><input type="text" value="'+insurerEsc(c.tel)+'" onchange="insurerEdit('+i+',\'tel\',this.value)" style="width:100%;padding:6px;border:1px solid #d0d0d0;border-radius:6px;font-size:13px"></td>'+
+      '<td style="padding:3px"><input type="text" value="'+insurerEsc(c.fax)+'" onchange="insurerEdit('+i+',\'fax\',this.value)" style="width:100%;padding:6px;border:1px solid #d0d0d0;border-radius:6px;font-size:13px"></td>'+
+      '<td style="padding:3px;text-align:center"><button class="btn btn-sm" style="color:#dc2626;border-color:#dc2626" onclick="insurerDelete('+i+')">削除</button></td></tr>';
+  });
+  h+='</table>';
+  el.innerHTML=h;
+}
+function insurerEdit(i,key,val){
+  if(!insurers[i]) return;
+  val=String(val).trim();
+  if(key==='name' && !val){ alert('保険会社名を空にはできません。削除したいときは「削除」を押してください。'); renderInsurerList(); return; }
+  insurers[i][key]=val;
+  saveAllData(); buildInsurerSelects();
+}
+function insurerDelete(i){
+  if(!insurers[i]) return;
+  if(!confirm('「'+insurers[i].name+'」をリストから削除しますか？\n（過去の貸渡データは変わりません）')) return;
+  insurers.splice(i,1);
+  saveAllData(); renderInsurerList(); buildInsurerSelects();
+}
+function insurerAdd(){
+  var n=document.getElementById('ins-new-name').value.trim();
+  if(!n){ alert('保険会社名を入力してください'); return; }
+  if(insurers.some(function(c){return c.name===n;})){ alert('同じ名前がすでにあります'); return; }
+  insurers.push({name:n, tel:document.getElementById('ins-new-tel').value.trim(), fax:document.getElementById('ins-new-fax').value.trim()});
+  ['ins-new-name','ins-new-tel','ins-new-fax'].forEach(function(id){ document.getElementById(id).value=''; });
+  saveAllData(); renderInsurerList(); buildInsurerSelects();
+}
+
 function exportCSV(){
   var hdr=['ID','貸出日時','返却日時','区分','車種','車両番号','利用者','電話','住所','保険会社','担当者','案件番号','事故日','契約者','事故車種','事故登録番号','出発km','帰着km','走行距離km','日額','料金','備考','状態'];
   var rows=[hdr];
@@ -2844,7 +2970,7 @@ window.saveToFirebase = async function(){
   if(!code){ alert('アクセスコードが必要です'); return; }
   try {
     updateSaveStatus('保存中…');
-    var data = { vehicles:vehicles, records:records, customers:customers, nextId:nextId, custNextId:custNextId, shop:SHOP, savedAt:new Date().toISOString() };
+    var data = { vehicles:vehicles, records:records, customers:customers, nextId:nextId, custNextId:custNextId, insurers:insurers, shop:SHOP, savedAt:new Date().toISOString() };
     await setDoc(doc(db,'carstudio',code), data);
     var d=new Date(), ts=d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
     updateSaveStatus('☁️ クラウド保存済：'+ts);
@@ -2863,7 +2989,7 @@ window.loadFromFirebase = async function(){
     var d=new Date(data.savedAt), ts=d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
     if(!confirm('クラウドのデータを読み込みます。保存日時：'+ts+'\n現在の入力内容は上書きされます。よろしいですか？')){ updateSaveStatus(''); return; }
     vehicles=data.vehicles||{rental:[],loaner:[]}; records=data.records||[]; customers=data.customers||[];
-    nextId=data.nextId||1; custNextId=data.custNextId||1; if(data.shop) SHOP=data.shop;
+    nextId=data.nextId||1; custNextId=data.custNextId||1; if(data.insurers) insurers=data.insurers; if(data.shop) SHOP=data.shop;
     updateSaveStatus('☁️ クラウド読込済：'+ts);
     renderDashboard(); rebuildCustomerSelects(); if(typeof renderCustomers==='function') renderCustomers();
     alert('クラウドからデータを読み込みました（'+ts+'）');
@@ -2879,7 +3005,7 @@ window.addEventListener('load', async function(){
     if(!snap.exists()){ updateSaveStatus(''); return; }
     var data = snap.data();
     vehicles=data.vehicles||{rental:[],loaner:[]}; records=data.records||[]; customers=data.customers||[];
-    nextId=data.nextId||1; custNextId=data.custNextId||1; if(data.shop) SHOP=data.shop;
+    nextId=data.nextId||1; custNextId=data.custNextId||1; if(data.insurers) insurers=data.insurers; if(data.shop) SHOP=data.shop;
     var d=new Date(data.savedAt), ts=d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
     updateSaveStatus('☁️ 自動読込済：'+ts);
     renderDashboard(); rebuildCustomerSelects(); if(typeof renderCustomers==='function') renderCustomers();
