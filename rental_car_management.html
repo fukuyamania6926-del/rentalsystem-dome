@@ -8,6 +8,10 @@
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:'Helvetica Neue',Arial,'Hiragino Kaku Gothic ProN',Meiryo,sans-serif;font-size:14px;color:#222;background:#f5f5f3}
 .app{max-width:980px;margin:0 auto;padding:1.5rem}
+body.wide .app{max-width:1600px}
+#records-table tr:nth-child(even){background:#fafaf8}
+#records-table tr:hover{background:#eef4ff}
+#records-table td{padding:9px 10px}
 .header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:1.25rem}
 .header h1{font-size:19px;font-weight:700}
 .header p{font-size:11px;color:#888;margin-top:3px}
@@ -857,6 +861,7 @@ function showTab(tab){
   document.querySelectorAll('.section').forEach(function(s){s.classList.remove('active');});
   document.querySelectorAll('.tab').forEach(function(t){t.classList.remove('active');});
   document.getElementById('section-'+tab).classList.add('active');
+  document.body.classList.toggle('wide', tab==='records'||tab==='export');
   var tabEl=document.getElementById('tab-'+tab);
   if(tabEl) tabEl.classList.add('active');
   if(tab==='dashboard') renderDashboard();
@@ -1087,7 +1092,7 @@ function renderRecords(){
     return true;
   }).sort(function(a,b){return new Date(b.outDate)-new Date(a.outDate);});
 
-  if(!filtered.length){document.getElementById('records-table').innerHTML='<tr><td colspan="11" class="empty">該当する記録がありません</td></tr>';return;}
+  if(!filtered.length){document.getElementById('records-table').innerHTML='<tr><td colspan="12" class="empty">該当する記録がありません</td></tr>';return;}
   document.getElementById('records-table').innerHTML=filtered.map(function(r){
     var v=getVehicle(r.type,r.vehicleId);
     var km=r.kmIn?(r.kmIn-r.kmOut).toLocaleString()+'km':'—';
@@ -1095,15 +1100,15 @@ function renderRecords(){
     var typeBg=r.type==='accident'?'background:#fee2e2;color:#991b1b':r.type==='rental'?'background:#dbeafe;color:#1e40af':'background:#dcfce7;color:#166534';
     var fee=calcFee(r);
     return '<tr>'+
-      '<td style="font-size:11px;white-space:nowrap">'+r.outDate.replace('T',' ')+'</td>'+
-      '<td style="font-size:11px">'+(v?v.model:'')+'<br><span style="color:#999;font-size:10px">'+(v?v.plate:'')+'</span></td>'+
+      '<td style="font-size:12px;white-space:nowrap">'+r.outDate.replace('T',' ')+'</td>'+
+      '<td style="font-size:12px;white-space:nowrap">'+(v?v.model:'')+'<br><span style="color:#888;font-size:11px">'+(v?v.plate:'')+'</span></td>'+
       '<td><span class="badge" style="'+typeBg+'">'+typeLabel+'</span></td>'+
-      '<td style="font-size:12px">'+r.name+'</td>'+
-      '<td style="font-size:11px;color:#555">'+(r.insurer?r.insurer.replace('株式会社','㈱'):'—')+'</td>'+
-      '<td style="font-size:11px;color:#555">'+(r.caseNo||'—')+'</td>'+
-      '<td style="font-size:11px">'+km+'</td>'+
-      '<td style="font-size:12px">'+(fee>0?'¥'+fee.toLocaleString():'—')+'</td>'+
-      '<td style="font-size:11px;white-space:nowrap">'+(r.returnDate?r.returnDate.replace('T',' '):'—')+'</td>'+
+      '<td style="font-size:13px;font-weight:600;white-space:nowrap">'+r.name+'</td>'+
+      '<td style="font-size:12px;color:#444">'+(r.insurer?r.insurer.replace('株式会社','㈱'):'—')+'</td>'+
+      '<td style="font-size:12px;color:#444">'+(r.caseNo||'—')+'</td>'+
+      '<td style="font-size:12px;white-space:nowrap">'+km+'</td>'+
+      '<td style="font-size:13px;font-weight:600;white-space:nowrap">'+(fee>0?'¥'+fee.toLocaleString():'—')+'</td>'+
+      '<td style="font-size:12px;white-space:nowrap">'+(r.returnDate?r.returnDate.replace('T',' '):'—')+'</td>'+
       '<td><span class="badge '+(r.status==='out'?'badge-out':'badge-in')+'">'+(r.status==='out'?'貸出中':'返却済')+'</span></td>'+
       '<td>'+paymentBadge(r)+'</td>'+
       '<td class="no-print" style="white-space:nowrap">'+
