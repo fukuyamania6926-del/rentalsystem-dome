@@ -889,14 +889,14 @@ function renderDashboard(){
     '<div class="stat"><div class="stat-num">'+rentalOut+'<span style="font-size:13px;color:#999"> / '+rentalActive+'</span></div><div class="stat-label">レンタカー 貸出中</div></div>'+
     '<div class="stat"><div class="stat-num" style="color:#16a34a">'+loanerOut+'<span style="font-size:13px;color:#999"> / '+loanerActive+'</span></div><div class="stat-label">代車 貸出中</div></div>'+
     '<div class="stat"><div class="stat-num" style="color:#333">¥'+totalSales.toLocaleString()+'</div><div class="stat-label">累計売上</div></div>';
-  document.getElementById('rental-status-list').innerHTML=vehicles.rental.map(function(v){
+  document.getElementById('rental-status-list').innerHTML=vehicles.rental.filter(function(v){return !v.sold;}).map(function(v){
     var out=isOut(v.id);
     var lbl=v.sold?'売却済':out?'貸出中':'空車';
     var cls=v.sold?'':'badge-'+(out?'out':'in');
     var sty=v.sold?'background:#f3f4f6;color:#6b7280':'';
     return '<div class="vehicle-status"><span style="font-size:12px">'+v.model+(v.sold?'<span style="font-size:10px;color:#9ca3af"> 売却'+v.soldDate+'</span>':'')+'<br><span style="color:#999;font-size:11px">'+v.plate+'</span></span><span class="badge '+cls+'" style="'+sty+'">'+lbl+'</span></div>';
   }).join('') || '<div style="padding:1rem;color:#999;font-size:12px">登録車両なし</div>';
-  document.getElementById('loaner-status-list').innerHTML=vehicles.loaner.map(function(v){
+  document.getElementById('loaner-status-list').innerHTML=vehicles.loaner.filter(function(v){return !v.sold;}).map(function(v){
     var out=isOut(v.id);
     var lbl=v.sold?'売却済':out?'貸出中':'空車';
     var cls=v.sold?'':'badge-'+(out?'out':'in');
