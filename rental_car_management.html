@@ -300,7 +300,18 @@ body.print-invoice-only .annai-wrap-doc{display:none!important}
       <option value="out">貸出中</option>
       <option value="returned">返却済</option>
     </select>
+    <select id="filter-pay" onchange="renderRecords()">
+      <option value="all">すべての入金状況</option>
+      <option value="unpaid">未入金</option>
+      <option value="paid">入金済</option>
+      <option value="insurance">保険会社請求中</option>
+    </select>
     <input type="text" id="filter-name" placeholder="利用者名・保険会社で検索" oninput="renderRecords()" style="flex:1;min-width:150px">
+  </div>
+  <div class="no-print" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-4px 0 10px">
+    <button class="btn btn-sm" style="background:#16a34a;color:#fff;border-color:#16a34a" onclick="bulkPay('paid')">💴 表示中の記録をまとめて「入金済」にする</button>
+    <button class="btn btn-sm" id="bulk-undo-btn" style="display:none;color:#dc2626;border-color:#dc2626" onclick="bulkPayUndo()">↩ まとめて変更を元に戻す</button>
+    <span id="bulk-count" style="font-size:12px;color:#666"></span>
   </div>
   <div class="card" style="padding:0;overflow-x:auto">
     <table>
@@ -1077,6 +1088,7 @@ function renderRecords(){
   var month=document.getElementById('filter-month').value;
   var status=document.getElementById('filter-status').value;
   var name=document.getElementById('filter-name').value.toLowerCase();
+  var payF=document.getElementById('filter-pay').value;
   var months=[];
   records.forEach(function(r){var m=r.outDate.substring(0,7);if(months.indexOf(m)<0)months.push(m);});
   months.sort().reverse();
@@ -1088,10 +1100,13 @@ function renderRecords(){
     if(type!=='all'&&r.type!==type) return false;
     if(month!=='all'&&r.outDate.substring(0,7)!==month) return false;
     if(status!=='all'&&r.status!==status) return false;
+    if(payF!=='all'&&(r.payment||'unpaid')!==payF) return false;
     if(name&&r.name.toLowerCase().indexOf(name)<0&&(!r.insurer||r.insurer.toLowerCase().indexOf(name)<0)) return false;
     return true;
   }).sort(function(a,b){return new Date(b.outDate)-new Date(a.outDate);});
 
+  window._filteredRecords=filtered;
+  var bc=document.getElementById('bulk-count'); if(bc) bc.textContent='（表示中 '+filtered.length+'件 ／ うち入金済でないもの '+filtered.filter(function(r){return (r.payment||'unpaid')!=='paid';}).length+'件）';
   if(!filtered.length){document.getElementById('records-table').innerHTML='<tr><td colspan="12" class="empty">該当する記録がありません</td></tr>';return;}
   document.getElementById('records-table').innerHTML=filtered.map(function(r){
     var v=getVehicle(r.type,r.vehicleId);
@@ -1118,6 +1133,31 @@ function renderRecords(){
       '</td>'+
     '</tr>';
   }).join('');
+}
+
+// 表示中（絞り込み後）の貸渡をまとめて入金済にする
+var _bulkPayUndo=null;
+function bulkPay(val){
+  var list=(window._filteredRecords||[]).filter(function(r){return (r.payment||'unpaid')!==val;});
+  if(!list.length){ alert('変更する記録がありません。\n（いま表示している記録は、すべて入金済です）'); return; }
+  var label = val==='paid' ? '入金済' : '未入金';
+  if(!confirm('いま表示している記録のうち '+list.length+'件 を「'+label+'」にします。\n\n※上の絞り込み（区分・月・状態・検索）で表示されている分だけが対象です。\nよろしいですか？')) return;
+  _bulkPayUndo=list.map(function(r){return {id:r.id, payment:r.payment, hadDate:r.paymentDate};});
+  list.forEach(function(r){ r.payment=val; });
+  saveAllData(); renderRecords();
+  var ub=document.getElementById('bulk-undo-btn'); if(ub) ub.style.display='';
+  alert(list.length+'件を「'+label+'」にしました。\n間違えたときは「まとめて変更を元に戻す」を押してください。');
+}
+function bulkPayUndo(){
+  if(!_bulkPayUndo) return;
+  if(!confirm(_bulkPayUndo.length+'件を、変更前の入金状況に戻します。よろしいですか？')) return;
+  _bulkPayUndo.forEach(function(u){
+    var r=records.find(function(x){return x.id===u.id;});
+    if(r){ if(u.payment===undefined) delete r.payment; else r.payment=u.payment; }
+  });
+  _bulkPayUndo=null;
+  saveAllData(); renderRecords();
+  var ub=document.getElementById('bulk-undo-btn'); if(ub) ub.style.display='none';
 }
 
 function returnVehicle(id){
@@ -2589,7 +2629,8 @@ function impBuildMapping(){
   } else if(kind==='records'){
     d='<div class="grid3" style="margin:8px 0"><div class="field"><label>区分の列が無い／空のときの区分</label><select id="imp-def-type"><option value="accident">事故代車（保険会社請求）</option><option value="rental">通常貸出</option><option value="loaner">代車</option></select></div>'+
       '<div class="field"><label>未登録の車両番号が出てきたら</label><select id="imp-auto-veh"><option value="1">車両を自動で登録する</option><option value="0">その行は取り込まない</option></select></div>'+
-      '<div class="field"><label>利用者を顧客管理にも登録</label><select id="imp-auto-cust"><option value="1">登録する</option><option value="0">登録しない</option></select></div></div>';
+      '<div class="field"><label>利用者を顧客管理にも登録</label><select id="imp-auto-cust"><option value="1">登録する</option><option value="0">登録しない</option></select></div></div>'+
+      '<div class="grid3" style="margin:0 0 8px"><div class="field"><label>入金状況の列が無い／空のときの入金状況</label><select id="imp-def-pay"><option value="unpaid">未入金</option><option value="paid">入金済（過去データ向け）</option></select></div></div>';
   }
   document.getElementById('imp-defaults').innerHTML=d;
   document.getElementById('imp-map-card').style.display='';
@@ -2682,6 +2723,7 @@ function impBuild(){
     var defType=document.getElementById('imp-def-type').value;
     var autoVeh=document.getElementById('imp-auto-veh').value==='1';
     var autoCust=document.getElementById('imp-auto-cust').value==='1';
+    var defPay=document.getElementById('imp-def-pay').value;
     var recKeys={};
     W.records.forEach(function(r){ recKeys[r.vehicleId+'|'+String(r.outDate||'').slice(0,10)+'|'+r.name]=1; });
     var dateNoTime=0;
@@ -2729,8 +2771,8 @@ function impBuild(){
       if(recKeys[key]){ res.dup++; return; }
       recKeys[key]=1;
       var addr=impCell(row,'address')+impCell(row,'addr2');
-      var pay=impCell(row,'payment'), payment='unpaid';
-      if(pay && /済|入金|○|〇|有|あり|paid/i.test(pay) && !/未/.test(pay)) payment='paid';
+      var pay=impCell(row,'payment'), payment=defPay;
+      if(pay){ if(/済|入金|○|〇|有|あり|paid/i.test(pay) && !/未/.test(pay)) payment='paid'; else if(/未|×|なし|無/.test(pay)) payment='unpaid'; }
       var payAmt=impNum(impCell(row,'paymentAmount')), payDate=impParseDate(impCell(row,'paymentDate'));
       if(payDate||payAmt>0) payment='paid';
       var rec={
